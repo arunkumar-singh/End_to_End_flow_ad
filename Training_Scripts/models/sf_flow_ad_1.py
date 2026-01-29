@@ -225,7 +225,7 @@ class flow_guidance(nn.Module):
 		  
 		self.rho_obs = 1.
 		self.rho_ineq = 1.0
-		self.rho_projection = 1.0
+		self.rho_projection = 0.0
 		self.rho_lane = 1
 
 		
@@ -256,6 +256,7 @@ class flow_guidance(nn.Module):
 		self.soft = nn.Softplus()
 		self.compute_obs_trajectories_batch = torch.vmap(self.compute_obs_trajectories, in_dims = (0, 0, 0, 0, 0, 0, 0 )  )
 		self.compute_obs_ellipse_batch = torch.vmap(self.compute_obs_ellipse, in_dims = (0, 0 )  )
+		self.eps = 0.0001
 		
 
 	
@@ -426,10 +427,10 @@ class flow_guidance(nn.Module):
 		
 		d_temp_v = c2_d_v/c1_d_v
 
-		v_min_aug = torch.sqrt(d_a*torch.abs(torch.sin(alpha_a-alpha_v) )/self.kappa_max+0.0001)
+		# v_min_aug = torch.sqrt(d_a*torch.abs(torch.sin(alpha_a-alpha_v) )/self.kappa_max+0.0001)
 
-		d_v = torch.clip(d_temp_v,  v_min_aug, torch.tensor(self.v_max).to(device))
-		# d_v = torch.clip(d_temp_v,  torch.tensor(self.v_min).to(device), torch.tensor(self.v_max).to(device))
+		# d_v = torch.clip(d_temp_v,  v_min_aug, torch.tensor(self.v_max).to(device))
+		d_v = torch.clip(d_temp_v,  torch.tensor(self.v_min).to(device), torch.tensor(self.v_max).to(device))
 	
 	
 	
@@ -443,10 +444,10 @@ class flow_guidance(nn.Module):
 		d_temp_a = c2_d_a/c1_d_a
 		# a_max_aug = (d_v**2)*(self.kappa_max)/(torch.abs(torch.sin(alpha_a-alpha_v) )+0.00001)
 
-		a_max_aug = (d_v**2)*(self.kappa_max)/(torch.abs(torch.sin(alpha_a-alpha_v) )+0.00001)
+		# a_max_aug = (d_v**2)*(self.kappa_max)/(torch.abs(torch.sin(alpha_a-alpha_v) )+0.00001)
 		
-		d_a = torch.clip(d_temp_a, torch.zeros((self.num_batch, self.num), device=device), a_max_aug )
-		# d_a = torch.clip(d_temp_a, torch.zeros((self.num_batch, self.num), device=device), torch.tensor(self.a_max).to(device) )
+		# d_a = torch.clip(d_temp_a, torch.zeros((self.num_batch, self.num), device=device), a_max_aug )
+		d_a = torch.clip(d_temp_a, torch.zeros((self.num_batch, self.num), device=device), torch.tensor(self.a_max).to(device) )
   
 
 
@@ -484,8 +485,11 @@ class flow_guidance(nn.Module):
 		
   
   
-		res_norm_batch = torch.linalg.norm(res_acc_vec, dim=1) + \
-						 torch.linalg.norm(res_vel_vec, dim=1) +torch.linalg.norm(res_lane_vec, axis = 1)+torch.linalg.norm(res_obs_vec, axis = 1)
+		res_norm_batch = torch.linalg.norm(res_acc_vec, dim=1)**2 + \
+						 torch.linalg.norm(res_vel_vec, dim=1)**2 +torch.linalg.norm(res_lane_vec, axis = 1)**2+torch.linalg.norm(res_obs_vec, axis = 1)**2
+		
+		# res_norm_batch = torch.sqrt( torch.sum(res_acc_vec**2, dim = 1) +self.eps )+torch.sqrt( torch.sum(res_vel_vec**2, dim = 1) +self.eps )\
+		# 	             +torch.sqrt( torch.sum(res_lane_vec**2, dim = 1) +self.eps )+torch.sqrt( torch.sum(res_obs_vec**2, dim = 1) +self.eps )
 	   
 
 		lamda_x = lamda_x - \
@@ -588,11 +592,20 @@ class flow_guidance(nn.Module):
 	 
 			accumulated_res_primal_list.append(res_norm_batch)
 
-			fixed_point_residual = (torch.linalg.norm(lamda_x-lamda_x_prev, dim = 1)+torch.linalg.norm(lamda_y-lamda_y_prev, dim = 1)+
-			                         torch.linalg.norm(alpha_v_prev-alpha_v, dim = 1)+torch.linalg.norm(d_v_prev-d_v, dim = 1)+\
-									 torch.linalg.norm(alpha_obs_prev-alpha_obs, dim = 1)+torch.linalg.norm(d_obs_prev-d_obs, dim = 1)+\
-									  torch.linalg.norm(alpha_a_prev-alpha_a, dim = 1)+torch.linalg.norm(d_a_prev-d_a, dim = 1)+torch.linalg.norm(s_lane_prev-s_lane, dim = 1))
+			fixed_point_residual = (torch.linalg.norm(lamda_x-lamda_x_prev, dim = 1)**2+torch.linalg.norm(lamda_y-lamda_y_prev, dim = 1)**2+
+			                         torch.linalg.norm(alpha_v_prev-alpha_v, dim = 1)**2+torch.linalg.norm(d_v_prev-d_v, dim = 1)**2+\
+									 torch.linalg.norm(alpha_obs_prev-alpha_obs, dim = 1)**2+torch.linalg.norm(d_obs_prev-d_obs, dim = 1)**2+\
+									  torch.linalg.norm(alpha_a_prev-alpha_a, dim = 1)**2+torch.linalg.norm(d_a_prev-d_a, dim = 1)**2+torch.linalg.norm(s_lane_prev-s_lane, dim = 1)**2)
 
+			
+			# fixed_point_residual = (torch.sqrt(torch.sum( (lamda_x-lamda_x_prev)**2, dim = 1)+self.eps)+torch.sqrt( torch.sum((lamda_y-lamda_y_prev)**2, dim = 1))+
+			#                          torch.sqrt( torch.sum( (alpha_v_prev-alpha_v)**2, dim = 1)+self.eps)+torch.sqrt(  torch.sum( (d_v_prev-d_v)**2, dim = 1)+self.eps)+\
+			# 						 torch.sqrt( torch.sum( (alpha_obs_prev-alpha_obs)**2, dim = 1)+self.eps)+torch.sqrt( torch.sum( (d_obs_prev-d_obs)**2, dim = 1)+self.eps)+\
+			# 						  torch.sqrt( torch.sum( (alpha_a_prev-alpha_a)**2, dim = 1)+self.eps)+torch.sqrt(  torch.sum( (d_a_prev-d_a)**2, dim = 1)+self.eps)+torch.sqrt( torch.sum( (s_lane_prev-s_lane)**2, dim = 1)+self.eps))
+
+			
+			
+			
 			accumulated_res_fixed_point_list.append(fixed_point_residual)
 
 
