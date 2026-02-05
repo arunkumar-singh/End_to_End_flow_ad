@@ -211,10 +211,10 @@ class flow_guidance(nn.Module):
 		
 		# Parameters
 		  
-		self.rho_obs = 0.8
-		self.rho_ineq = 0.8
+		self.rho_obs = 0.1
+		self.rho_ineq = 0.1
 		self.rho_projection = 1.0
-		self.rho_lane = 0.8
+		self.rho_lane = 0.1
 
 
 		self.v_min = 0.001
@@ -232,7 +232,7 @@ class flow_guidance(nn.Module):
 		self.A_v_des = self.Pdot   
 		self.A_y_des = self.P
 
-		self.maxiter = 30 # 20
+		self.maxiter = 20 # 20
   
 		self.t_fin = t_fin
 		
